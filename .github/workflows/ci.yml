@@ -1,0 +1,28 @@
+# Builds the plugin against the Hyprland package Arch ships on the day it runs,
+# and runs the unit tests.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel cmake pkgconf git hyprland lua
+          pacman -Q hyprland
+
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: make test
+
+      - name: Build plugin
+        run: make release
+
+      - name: Check the plugin exports its entry points
+        run: nm -D --defined-only build/hypr-custom-splash.so | grep -E 'pluginAPIVersion|pluginInit|pluginExit'
