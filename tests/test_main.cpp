@@ -30,7 +30,7 @@ namespace {
     }
 } // namespace
 
-#define CHECK(expr)          check((expr), #expr, __FILE__, __LINE__)
+#define CHECK(expr) check((expr), #expr, __FILE__, __LINE__)
 #define CHECK_EQ(actual, exp) checkEqual((actual), (exp), #actual, __FILE__, __LINE__)
 
 namespace {
@@ -76,8 +76,8 @@ namespace {
         CHECK_EQ(render("{user"), "{user");
         CHECK_EQ(render("user}"), "user}");
         CHECK_EQ(render("{}"), "{}");
-        CHECK_EQ(render("{User}"), "{User}");     // names are lower case
-        CHECK_EQ(render("{us er}"), "{us er}");   // no spaces
+        CHECK_EQ(render("{User}"), "{User}");   // names are lower case
+        CHECK_EQ(render("{us er}"), "{us er}"); // no spaces
         CHECK_EQ(render("{ user }"), "{ user }");
         CHECK_EQ(render("{{}"), "{}");
         CHECK_EQ(render("{x{user}"), "{xsangam"); // the first "{" is not a placeholder

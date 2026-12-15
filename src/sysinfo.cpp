@@ -41,7 +41,7 @@ namespace hcs::sysinfo {
         }
 
         std::optional<std::string> uptime() {
-            struct sysinfo info{};
+            struct sysinfo info {};
             if (::sysinfo(&info) != 0)
                 return std::nullopt;
             return formatUptime(info.uptime);

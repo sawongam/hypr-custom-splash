@@ -41,14 +41,13 @@ namespace {
     constexpr std::size_t MAX_TEXT_BYTES = 1024;
 
     // Plugin state. Only touched on Hyprland's main thread.
-    HANDLE                                  g_handle = nullptr;
-    SP<Config::Values::CStringValue>        g_textValue;
-    CHyprSignalListener                     g_onConfigReloaded;
-    std::optional<std::string>              g_runtimeText; // set with hl.plugin.hypr_custom_splash.set()
+    HANDLE                           g_handle = nullptr;
+    SP<Config::Values::CStringValue> g_textValue;
+    CHyprSignalListener              g_onConfigReloaded;
+    std::optional<std::string>       g_runtimeText; // set with hl.plugin.hypr_custom_splash.set()
 
     // Config::STRING is std::string in 0.57; this also copes with const char*.
-    template <typename T>
-    std::string toStdString(const T& value) {
+    template <typename T> std::string toStdString(const T& value) {
         if constexpr (std::is_pointer_v<T>)
             return value ? std::string{value} : std::string{};
         else
@@ -64,12 +63,11 @@ namespace {
     // Show an error notification. Best effort: if it fails there is nothing
     // else to do.
     void notifyError(const std::string& text) {
-        HyprlandAPI::addNotificationV2(g_handle,
-                                       {
-                                           {"text", std::string{"[hypr-custom-splash] "} + text},
-                                           {"time", static_cast<uint64_t>(8000)},
-                                           {"color", CHyprColor{1.0F, 0.3F, 0.3F, 1.0F}},
-                                       });
+        HyprlandAPI::addNotificationV2(g_handle, {
+                                                     {"text", std::string{"[hypr-custom-splash] "} + text},
+                                                     {"time", static_cast<uint64_t>(8000)},
+                                                     {"color", CHyprColor{1.0F, 0.3F, 0.3F, 1.0F}},
+                                                 });
     }
 
     bool usesChangingValues(std::string_view text) {
@@ -144,7 +142,9 @@ namespace {
             refreshSplash();
             lua_pushboolean(L, 1);
             return 1;
-        } catch (const std::exception& e) { return luaReturnError(L, e.what()); } catch (...) {
+        } catch (const std::exception& e) {
+            return luaReturnError(L, e.what());
+        } catch (...) {
             return luaReturnError(L, "set(text): unknown error");
         }
     }
@@ -158,7 +158,9 @@ namespace {
             hcs::glue::setRandomSplash();
             lua_pushboolean(L, 1);
             return 1;
-        } catch (const std::exception& e) { return luaReturnError(L, e.what()); } catch (...) {
+        } catch (const std::exception& e) {
+            return luaReturnError(L, e.what());
+        } catch (...) {
             return luaReturnError(L, "reset(): unknown error");
         }
     }
@@ -169,7 +171,9 @@ namespace {
             const std::string text = hcs::glue::currentSplash();
             lua_pushlstring(L, text.data(), text.size());
             return 1;
-        } catch (const std::exception& e) { return luaReturnError(L, e.what()); } catch (...) {
+        } catch (const std::exception& e) {
+            return luaReturnError(L, e.what());
+        } catch (...) {
             return luaReturnError(L, "get(): unknown error");
         }
     }
@@ -227,7 +231,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     // PLUGIN_EXIT is not called when init fails, so undo our own work first.
     try {
-        g_textValue = makeShared<Config::Values::CStringValue>(CONFIG_TEXT, "Text to show as the splash. Supports {user}, {hostname}, {kernel}, {uptime}, {time}, {date}. Empty keeps Hyprland's own splash.", "");
+        g_textValue = makeShared<Config::Values::CStringValue>(
+            CONFIG_TEXT, "Text to show as the splash. Supports {user}, {hostname}, {kernel}, {uptime}, {time}, {date}. Empty keeps Hyprland's own splash.", "");
         if (!HyprlandAPI::addConfigValueV2(handle, g_textValue))
             throw std::runtime_error("could not register plugin:hypr-custom-splash:text");
 
@@ -244,12 +249,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         try {
             cleanup();
             notifyError("failed to load: " + reason);
-        } catch (...) {}
+        } catch (...) {
+        }
         throw std::runtime_error("[hypr-custom-splash] " + reason);
     } catch (...) {
         try {
             cleanup();
-        } catch (...) {}
+        } catch (...) {
+        }
         throw std::runtime_error("[hypr-custom-splash] failed to load");
     }
 

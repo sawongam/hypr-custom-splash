@@ -27,8 +27,7 @@ namespace hcs::tmpl {
         // Walk `text` once. Calls onLiteral for plain text and onPlaceholder
         // for each {name}. Both render() and placeholders() use it, so they
         // can't disagree about what counts as a placeholder.
-        template <typename OnLiteral, typename OnPlaceholder>
-        void walk(std::string_view text, OnLiteral onLiteral, OnPlaceholder onPlaceholder) {
+        template <typename OnLiteral, typename OnPlaceholder> void walk(std::string_view text, OnLiteral onLiteral, OnPlaceholder onPlaceholder) {
             std::size_t pos = 0;
             while (pos < text.size()) {
                 const char c = text[pos];
