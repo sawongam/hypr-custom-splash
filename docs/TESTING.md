@@ -10,6 +10,8 @@ Two kinds of tests:
 | Date | Where | What | Result |
 | ---- | ----- | ---- | ------ |
 | 2026-12-15 | Cloud container, Ubuntu 24.04, g++ 13.3, no Hyprland | v0.1 `main.cpp` and `hyprland_glue.cpp` compiled with `-fsyntax-only -Wall -Wextra -std=c++23` against hand-written stand-ins for the researched Hyprland declarations | No errors, no warnings. Says nothing about the real headers. |
+| 2026-12-15 | Same | v0.2 `make test` | 65 checks, 0 failed. Same result with `-fsanitize=address,undefined`. No warnings with `-Wall -Wextra -Wpedantic` (g++ 13.3, clang). |
+| 2026-12-15 | Same | v0.2 plugin logic in a throwaway harness (not in the repo) that fakes the Hyprland calls: empty config leaves the splash alone; `set` with a template fills it in and redraws both fake monitors; reload with the same text doesn't redraw; bad `set` input returns `nil, message`; `reset`; config text with `{{x}}`; `{time}` starts the timer and plain text stops it; empty config restores; unload restores and removes the Lua functions; the listener is gone after unload; ten load and unload cycles. With sanitizers. | All passed. Tests the plugin's own decisions only. |
 
 ## Manual checklist (needs a running Hyprland 0.57.x)
 
@@ -41,6 +43,13 @@ Safest first: a nested session (start `Hyprland` from inside your current Waylan
 - [ ] `reset()` shows a random Hyprland splash; the next reload brings the config text back.
 - [ ] `misc:disable_splash_rendering = true` hides it; the plugin doesn't fight it.
 - [ ] Check whether `misc:col.splash` and `misc:splash_font_family` exist (`hyprctl getoption`).
+
+### Templates (v0.2)
+
+- [ ] `set("{user}@{hostname} {kernel}")` shows the real values.
+- [ ] `set("{time}")` changes at the next full minute, and not more often (watch `hyprctl` / GPU use, or add a log).
+- [ ] `set("plain")` after a `{time}` text stops the minute refresh.
+- [ ] `set("{{time}}")` shows `{time}` literally and doesn't start a timer.
 
 ### Monitors
 

@@ -8,7 +8,10 @@
 // catch everything. An exception that escapes into Hyprland can crash it.
 
 #include "hyprland_glue.hpp"
+#include "sysinfo.hpp"
+#include "template.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -26,7 +29,7 @@ extern "C" {
 namespace {
 
     constexpr const char* PLUGIN_NAME    = "hypr-custom-splash";
-    constexpr const char* PLUGIN_VERSION = "0.1.0";
+    constexpr const char* PLUGIN_VERSION = "0.2.0";
     constexpr const char* CONFIG_TEXT    = "plugin:hypr-custom-splash:text";
 
     // Lua names can't contain '-', so the namespace uses '_':
@@ -69,23 +72,45 @@ namespace {
                                        });
     }
 
+    bool usesChangingValues(std::string_view text) {
+        const auto names = hcs::tmpl::placeholders(text);
+        return std::ranges::any_of(names, [](const std::string& name) { return hcs::sysinfo::changesOverTime(name); });
+    }
+
+    void refreshSplash();
+
+    void onMinuteTimer() {
+        refreshSplash(); // exceptions are caught by the timer in hyprland_glue.cpp
+    }
+
     // Decide what the splash should be and apply it.
     //   runtime text (from set()) wins over the config value;
     //   if both are empty, put back whatever Hyprland had before we touched it.
+    //   placeholders like {user} are filled in; if the text uses {time},
+    //   {date} or {uptime}, a timer refreshes it once a minute.
     void refreshSplash() {
         const std::string text = g_runtimeText.value_or(configuredText());
 
         if (text.empty()) {
+            hcs::glue::stopMinuteTimer();
             hcs::glue::restoreOriginalSplash(); // no-op if we never changed it
             return;
         }
 
         if (text.size() > MAX_TEXT_BYTES) {
+            hcs::glue::stopMinuteTimer();
             notifyError("splash text is longer than 1024 bytes, ignoring it");
             return;
         }
 
-        hcs::glue::setSplash(text);
+        // setSplash() only redraws when the result differs, so the timer
+        // causes at most one redraw per minute, and none if nothing changed.
+        hcs::glue::setSplash(hcs::tmpl::render(text, hcs::sysinfo::lookup));
+
+        if (usesChangingValues(text))
+            hcs::glue::startMinuteTimer(onMinuteTimer);
+        else
+            hcs::glue::stopMinuteTimer();
     }
 
     // ---- Lua functions: hl.plugin.hypr_custom_splash.<name>(...) ----
@@ -129,6 +154,7 @@ namespace {
     int luaReset(lua_State* L) {
         try {
             g_runtimeText.reset();
+            hcs::glue::stopMinuteTimer();
             hcs::glue::setRandomSplash();
             lua_pushboolean(L, 1);
             return 1;
@@ -170,6 +196,7 @@ namespace {
     // Undo everything registered so far. Safe to call more than once.
     void cleanup() {
         g_onConfigReloaded.reset();
+        hcs::glue::stopMinuteTimer();
 
         for (const auto& f : LUA_FUNCTIONS)
             HyprlandAPI::removeLuaFunction(g_handle, LUA_NAMESPACE, f.name); // false if never added: fine
@@ -200,7 +227,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     // PLUGIN_EXIT is not called when init fails, so undo our own work first.
     try {
-        g_textValue = makeShared<Config::Values::CStringValue>(CONFIG_TEXT, "Text to show as the splash. Empty keeps Hyprland's own splash.", "");
+        g_textValue = makeShared<Config::Values::CStringValue>(CONFIG_TEXT, "Text to show as the splash. Supports {user}, {hostname}, {kernel}, {uptime}, {time}, {date}. Empty keeps Hyprland's own splash.", "");
         if (!HyprlandAPI::addConfigValueV2(handle, g_textValue))
             throw std::runtime_error("could not register plugin:hypr-custom-splash:text");
 

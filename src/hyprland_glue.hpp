@@ -6,6 +6,7 @@
 // the file to fix.
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace hcs::glue {
@@ -25,5 +26,11 @@ namespace hcs::glue {
     // Ask Hyprland for a new random splash from its built-in list, and forget
     // the remembered original (the random one is now "Hyprland's own").
     void setRandomSplash();
+
+    // Call `onTick` just after the start of every minute, on Hyprland's main
+    // thread, until stopMinuteTimer(). Starting it again only swaps the
+    // callback. Used to refresh {time}, {date} and {uptime}.
+    void startMinuteTimer(std::function<void()> onTick);
+    void stopMinuteTimer();
 
 } // namespace hcs::glue

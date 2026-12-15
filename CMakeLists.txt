@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.27)
-project(hypr-custom-splash VERSION 0.1.0 LANGUAGES CXX)
+project(hypr-custom-splash VERSION 0.2.0 LANGUAGES CXX)
 
 # Hyprland 0.57 headers need C++23 (std::expected, std::format, ...).
 set(CMAKE_CXX_STANDARD 23)
@@ -13,6 +13,11 @@ endif()
 
 option(HCS_BUILD_PLUGIN "Build the Hyprland plugin (needs the Hyprland headers)" ON)
 option(HCS_BUILD_TESTS "Build the unit tests (no Hyprland needed)" OFF)
+
+# Code with no Hyprland dependency, shared by the plugin and the tests.
+set(HCS_CORE_SOURCES
+    src/template.cpp
+    src/sysinfo.cpp)
 
 if(HCS_BUILD_PLUGIN)
     find_package(PkgConfig REQUIRED)
@@ -28,7 +33,8 @@ if(HCS_BUILD_PLUGIN)
 
     add_library(hypr-custom-splash SHARED
         src/main.cpp
-        src/hyprland_glue.cpp)
+        src/hyprland_glue.cpp
+        ${HCS_CORE_SOURCES})
 
     set_target_properties(hypr-custom-splash PROPERTIES
         PREFIX "")
@@ -49,4 +55,7 @@ endif()
 
 if(HCS_BUILD_TESTS)
     enable_testing()
+    add_executable(hcs-tests tests/test_main.cpp ${HCS_CORE_SOURCES})
+    target_compile_options(hcs-tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME unit COMMAND hcs-tests)
 endif()

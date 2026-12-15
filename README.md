@@ -4,7 +4,7 @@ Put your own text on the Hyprland wallpaper instead of a random quote.
 
 > **Unofficial third-party plugin.** It is not made or supported by the Hyprland project. Please report problems here, not to Hyprland.
 
-> **Status: early development, nothing released.** v0.1 is written but has **not yet been built against the real Hyprland headers or loaded into Hyprland**. Until that happens, treat everything under "Usage" as expected behaviour, not tested behaviour. See [`docs/TESTING.md`](docs/TESTING.md) for what has and hasn't been run.
+> **Status: early development, nothing released.** v0.1 and v0.2 are written but have **not yet been built against the real Hyprland headers or loaded into Hyprland**. Until that happens, treat everything under "Usage" as expected behaviour, not tested behaviour. See [`docs/TESTING.md`](docs/TESTING.md) for what has and hasn't been run.
 
 ## Why this exists
 
@@ -16,16 +16,16 @@ I wanted my own text there. Something personal that I see every time I log in to
 
 ## What it does
 
-**v0.1 (written, not yet tested in Hyprland)**
+**Written, not yet tested in Hyprland (v0.1, v0.2)**
 
 - Set your own splash from your config: `plugin.hypr_custom_splash.text`
 - Change it while Hyprland is running: `hl.plugin.hypr_custom_splash.set(text)`, `reset()`, `get()`
 - Picks up config reloads; keeps your text on new monitors and after resolution or scale changes
 - Leaves Hyprland's splash alone if you don't set anything, and puts it back when unloaded
+- Templates in the text: `{user}`, `{hostname}`, `{kernel}`, `{uptime}`, `{time}`, `{date}`, refreshed once a minute only when the text needs it (the template parser is unit tested)
 
 **Planned**
 
-- Templates in the text: `{user}`, `{hostname}`, `{kernel}`, `{uptime}`, `{time}`, `{date}`
 - A list of splashes that rotate on a timer or on a keybind
 - Splash packs: themed text files you can share
 - Commands to read the current splash and pick another one
@@ -41,6 +41,7 @@ git clone https://github.com/sawongam/hypr-custom-splash
 cd hypr-custom-splash
 make            # builds build/hypr-custom-splash.so
 make install    # copies it to ~/.local/lib/hyprland-plugins/
+make test       # unit tests; these don't need Hyprland
 ```
 
 Then load it from `hyprland.lua`:
@@ -75,6 +76,7 @@ hl.config({
   plugin = {
     hypr_custom_splash = {
       text = "hello from my arch box",
+      -- or with templates: "{user}@{hostname} · {time}"
     },
   },
 })
