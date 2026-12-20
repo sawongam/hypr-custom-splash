@@ -24,6 +24,8 @@ Paste the output of `hyprctl version`:
 ```
 ```
 
+**Output of `hyprctl configerrors`**
+
 **Plugin version or commit**
 
 **Wallpaper tool** (none, hyprpaper, swww, swaybg, ...)

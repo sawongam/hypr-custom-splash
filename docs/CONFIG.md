@@ -1,98 +1,143 @@
 # Configuration
 
-Everything the plugin reads or offers, with defaults. Written for Hyprland 0.57.2 with the Lua config (`~/.config/hypr/hyprland.lua`).
+Everything the plugin reads and offers. Written for Hyprland 0.57.2 with the Lua config (`~/.config/hypr/hyprland.lua`). Every example on this page was run in Hyprland 0.57.2 (see [`TESTING.md`](TESTING.md)).
 
-> The Lua syntax below follows from Hyprland's source (see `docs/RESEARCH_NOTES.md`, section 2). It has **not yet been tried in a running Hyprland**. If it doesn't work for you, please open an issue in this repo.
-
-## Loading the plugin
+## Loading
 
 ```lua
-hl.plugin.load("/home/you/.local/lib/hyprland-plugins/hypr-custom-splash.so")
+hl.plugin.load(os.getenv("HOME") .. "/.local/lib/hyprland-plugins/hypr-custom-splash.so")
 ```
 
-Use the absolute path to the `.so` you built or installed.
+## Config value
 
-## Config values
+| Hyprland name | Lua key | Type | Default |
+| ------------- | ------- | ---- | ------- |
+| `plugin:hypr-custom-splash:text` | `plugin.hypr_custom_splash.text` | string | `""` |
 
-| Hyprland name | Lua key | Type | Default | What it does |
-| ------------- | ------- | ---- | ------- | ------------ |
-| `plugin:hypr-custom-splash:text` | `plugin.hypr_custom_splash.text` | string | `""` | Text to show as the splash. Can use templates (below). Empty keeps Hyprland's own random splash. At most 1024 bytes before templates are filled in. |
+The text to show as the splash, with [templates](#templates). Empty means the plugin changes nothing. The limit is 1024 bytes: longer text is reported in `hyprctl configerrors` and ignored.
 
-Hyprland turns `:` into `.` and `-` into `_` when it names a plugin value for Lua, which is why the Lua key uses `hypr_custom_splash`.
-
-Either form should work:
+Both forms work:
 
 ```lua
-hl.config({
-  plugin = {
-    hypr_custom_splash = {
-      text = "hello from my arch box",
-    },
-  },
-})
-```
-
-```lua
+hl.config({ plugin = { hypr_custom_splash = { text = "hello from my arch box" } } })
 hl.config({ ["plugin.hypr_custom_splash.text"] = "hello from my arch box" })
 ```
 
-The text is applied when the plugin loads and again after every config reload (`hyprctl reload`, or saving `hyprland.lua`).
+The dashed form (`["hypr-custom-splash"]`) does **not** work. Hyprland reports it as an unknown key.
+
+The value is applied when the plugin loads and after every config reload. If you remove it, Hyprland's own splash comes back.
 
 ## Templates
-
-Both the config text and `set(text)` can use these placeholders:
 
 | Placeholder | Example | Source |
 | ----------- | ------- | ------ |
 | `{user}` | `sangam` | `$USER`, or the password database |
 | `{hostname}` | `archbox` | `gethostname()` |
 | `{kernel}` | `6.18.2-arch1-1` | `uname -r` |
-| `{uptime}` | `3h 12m`, `2d 3h 4m` | system uptime |
+| `{uptime}` | `4m`, `3h 12m`, `2d 3h 4m` | system uptime |
 | `{time}` | `14:05` | local time, 24-hour |
 | `{date}` | `2026-12-15` | local date |
 
-- An unknown placeholder stays as written: `{weather}` shows `{weather}`.
-- `{{` and `}}` give a literal `{` and `}`: `{{user}}` shows `{user}`.
-- Names are lower case letters, digits and `_`. `{ user }` or `{User}` is plain text.
-- With `{time}`, `{date}` or `{uptime}` in the text, the splash is refreshed just after each full minute. The screen is only redrawn when the text changed. Without them, no timer runs.
-
-```lua
-hl.config({
-  plugin = {
-    hypr_custom_splash = {
-      text = "{user}@{hostname} · up {uptime}",
-    },
-  },
-})
-```
+- Unknown placeholders stay as written: `{weather}` shows `{weather}`.
+- `{{` and `}}` give literal braces: `{{user}}` shows `{user}`.
+- Names are lower-case letters, digits and `_`. `{ user }` and `{User}` are plain text.
+- If the text uses `{time}`, `{date}` or `{uptime}`, the splash refreshes just after each full minute, and only redraws if the text changed. Otherwise no timer runs.
 
 ## Lua functions
 
-All live under `hl.plugin.hypr_custom_splash`. You can call them from `hyprland.lua`, from a keybind, or with `hyprctl dispatch '<lua>'`.
+Under `hl.plugin.hypr_custom_splash`:
 
 | Function | Returns | What it does |
 | -------- | ------- | ------------ |
-| `set(text)` | `true`, or `nil, message` | Show `text` instead of the configured text. Stays until `reset()` is called, also across config reloads. Refuses an empty string or more than 1024 bytes. |
-| `reset()` | `true` | Forget `set()` and show a new random Hyprland splash. The configured `text` comes back on the next config reload. |
-| `get()` | string | The splash text Hyprland is showing now, with templates filled in. |
+| `set(text)` | `true`, or `nil, message` | Shows `text` (templates work) instead of the configured text, until `reset()`. Survives config reloads. Refuses anything that isn't a string of 1 to 1024 bytes, and changes nothing in that case. |
+| `reset()` | `true` | Forgets `set()`. The configured text comes back, or Hyprland's own splash if there is none. |
+| `get()` | string | The splash shown now, with templates filled in. Same as `hyprctl splash`. |
 
-Example:
+From a shell:
 
 ```bash
-hyprctl dispatch 'hl.plugin.hypr_custom_splash.set("deploy day")'
+hyprctl eval 'hl.plugin.hypr_custom_splash.set("deploy day")'
+hyprctl repl 'return hl.plugin.hypr_custom_splash.get()'   # repl prints return values
+```
+
+`hyprctl dispatch '<lua>'` does **not** work in 0.57: it wraps its argument in `hl.dispatch()`, which expects a dispatcher.
+
+### Calling the functions from `hyprland.lua`
+
+The functions only exist once the plugin has loaded. On the first pass over `hyprland.lua` they don't exist yet (Hyprland loads plugins after that pass, then reads the config again). A plain top-level call raises an error, and **an error in `hyprland.lua` makes Hyprland drop the whole config, including the plugin load**. So always look the namespace up when you need it and check it:
+
+```lua
+local function splash() return hl.plugin.hypr_custom_splash end -- nil until loaded
+
+hl.bind("SUPER + F12", function()
+  if splash() then splash().set("brb") end
+end)
+```
+
+For fixed text, use the `text` config value instead. It has no such problem.
+
+## Recipes
+
+These replace a rotation and splash-pack feature in the plugin itself: Hyprland's Lua already has timers and file reading, so a few lines of config are enough, and you can shape them however you like.
+
+### Rotate through a list
+
+```lua
+local splashes = { "ship it", "{user}@{hostname}", "up {uptime}" }
+local i = 0
+
+local function next_splash()
+  local splash = hl.plugin.hypr_custom_splash -- nil until the plugin has loaded
+  if not splash or #splashes == 0 then return end
+  i = i % #splashes + 1
+  splash.set(splashes[i])
+end
+
+next_splash()
+hl.timer(next_splash, { timeout = 10 * 60 * 1000, type = "repeat" }) -- every 10 minutes
+hl.bind("SUPER + F12", next_splash)                                  -- and on a key
+```
+
+Hyprland drops `hl.timer`s on config reload and the config creates a new one, so reloads don't stack timers.
+
+### Splash packs: one splash per line in a file
+
+```lua
+-- ~/.config/hypr/splashes/mine.txt: one splash per line; blank lines and lines starting with # are skipped
+local function read_pack(path)
+  local list = {}
+  local f = io.open(path)
+  if not f then return list end -- missing file: empty list, no error
+  for line in f:lines() do
+    local s = line:match("^%s*(.-)%s*$") -- Lua 5.5: loop variables are read-only
+    if s ~= "" and s:sub(1, 1) ~= "#" then list[#list + 1] = s end
+  end
+  f:close()
+  return list
+end
+
+local splashes = read_pack(os.getenv("HOME") .. "/.config/hypr/splashes/mine.txt")
+-- then use next_splash() and hl.timer from "Rotate through a list"
+```
+
+### A random pick each time Hyprland starts
+
+```lua
+local splashes = { "one", "two", "three" }
+hl.config({ plugin = { hypr_custom_splash = { text = splashes[math.random(#splashes)] } } })
 ```
 
 ## Hyprland's own splash options
 
-These are Hyprland's, not the plugin's, and still apply to the text the plugin sets:
+These belong to Hyprland and apply to the plugin's text too:
 
-| Option | Status in this research |
-| ------ | ----------------------- |
-| `misc:disable_splash_rendering` | Confirmed in 0.57.2 source. Hides the splash, including the plugin's text. |
-| `misc:col.splash` | Not confirmed for 0.57.2. |
-| `misc:splash_font_family` | Not confirmed for 0.57.2. |
-| `misc:splash_font_size` | **Not found.** The splash size is computed from the monitor height. |
+| Option | In 0.57.2 |
+| ------ | --------- |
+| `misc:disable_splash_rendering` | Hides the splash, including this plugin's text. |
+| `misc:col.splash` | Text color, e.g. `misc = { col = { splash = "rgba(ff3030ff)" } }`. |
+| `misc:splash_font_family` | Font, e.g. `misc = { splash_font_family = "DejaVu Serif" }`. |
+| `misc:splash_font_size` | Doesn't exist. The size comes from the monitor height. |
 
 ## Unloading
 
-`hyprctl plugin unload <path>` removes the Lua functions and puts back the splash Hyprland had before the plugin changed it.
+`hyprctl plugin unload <path>` removes the Lua functions and the config value, stops the timer, and puts back the splash Hyprland had before the plugin changed it.

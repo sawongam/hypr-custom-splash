@@ -1,10 +1,14 @@
-# Builds the plugin against the Hyprland package Arch ships on the day it runs,
-# and runs the unit tests.
+# Builds the plugin against the hyprland package Arch ships on the day it
+# runs, and runs the unit tests. The end-to-end tests (tests/smoke.sh) need a
+# running Wayland session, so they are run by hand before a release.
 name: CI
 
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -13,8 +17,8 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          pacman -Syu --noconfirm --needed base-devel cmake pkgconf git hyprland lua
-          pacman -Q hyprland
+          pacman -Syu --noconfirm --needed base-devel cmake pkgconf hyprland
+          pacman -Q hyprland lua
 
       - uses: actions/checkout@v4
 
@@ -24,5 +28,7 @@ jobs:
       - name: Build plugin
         run: make release
 
-      - name: Check the plugin exports its entry points
-        run: nm -D --defined-only build/hypr-custom-splash.so | grep -E 'pluginAPIVersion|pluginInit|pluginExit'
+      - name: Check exports and unloadability
+        run: |
+          nm -D --defined-only build/hypr-custom-splash.so | grep -E 'pluginAPIVersion|pluginInit|pluginExit'
+          ! readelf -Ws build/hypr-custom-splash.so | grep -q UNIQUE

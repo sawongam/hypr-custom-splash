@@ -1,7 +1,9 @@
-# Format taken from hyprwm/hyprland-plugins' hyprpm.toml.
+# hyprpm manifest, in the format used by hyprwm/hyprland-plugins.
 # commit_pins maps a Hyprland commit to the commit of this repo that builds
-# against it. Left empty until a release is tagged and tested; without pins,
-# hyprpm builds the latest commit.
+# against it: [["<hyprland commit>", "<this repo's commit>"], ...].
+# Hyprland 0.57.2 is commit 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947. Add a pin
+# once a tested commit of this repo is published; without pins hyprpm builds
+# the latest commit.
 
 [repository]
 name = "hypr-custom-splash"
@@ -12,6 +14,4 @@ commit_pins = []
 description = "Show your own text as the Hyprland splash"
 authors = ["Sangam Adhikari"]
 output = "build/hypr-custom-splash.so"
-build = [
-    "make release",
-]
+build = ["make release"]

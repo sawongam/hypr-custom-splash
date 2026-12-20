@@ -1,26 +1,39 @@
 // hypr-custom-splash: show your own text as the Hyprland splash.
 //
-// This file holds the plugin entry points and everything users can call.
-// It only uses the public plugin API (PluginAPI.hpp, config values, the event
-// bus). Anything that reaches into Hyprland internals is in hyprland_glue.cpp.
+// Hyprland internals used here are not plugin API and can change in any
+// release (checked against 0.57.2):
+//   g_pCompositor->m_currentSplash  the splash text. Hyprland sets it once at
+//                                   startup and never again.
+//   CMonitor::m_splash              each monitor's cached texture of that text.
+//                                   When it is empty, the next background draw
+//                                   renders m_currentSplash again. Hyprland
+//                                   empties it on monitor setup, resolution
+//                                   and scale changes, so those keep our text.
+//   State::monitorState(), g_pHyprRenderer->damageMonitor(), CEventLoopTimer
+// Changing the splash is therefore: write m_currentSplash, empty every
+// m_splash, damage every monitor. Hyprland draws it with its own font,
+// colour and size.
 //
-// Rule for every function Hyprland calls (Lua callbacks, event handlers):
-// catch everything. An exception that escapes into Hyprland can crash it.
+// Everything runs on Hyprland's main thread. Every function Hyprland calls
+// (init, exit, Lua functions, event and timer callbacks) catches all
+// exceptions, because one that escapes into Hyprland can crash it.
 
-#include "hyprland_glue.hpp"
-#include "sysinfo.hpp"
 #include "template.hpp"
 
-#include <algorithm>
+#include <chrono>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
-#include <type_traits>
 
-#include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/config/values/types/StringValue.hpp>
 #include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/state/MonitorState.hpp>
 
 extern "C" {
 #include <lua.h>
@@ -28,187 +41,161 @@ extern "C" {
 
 namespace {
 
-    constexpr const char* PLUGIN_NAME    = "hypr-custom-splash";
-    constexpr const char* PLUGIN_VERSION = "0.2.0";
-    constexpr const char* CONFIG_TEXT    = "plugin:hypr-custom-splash:text";
+    constexpr const char* LUA_NAMESPACE  = "hypr_custom_splash"; // Lua names can't contain '-'
+    constexpr std::size_t MAX_TEXT_BYTES = 1024;                 // one line on screen; refuse anything huge
 
-    // Lua names can't contain '-', so the namespace uses '_':
-    // hl.plugin.hypr_custom_splash.set(...)
-    constexpr const char* LUA_NAMESPACE = "hypr_custom_splash";
-
-    // Longer text is refused. The splash is one line at the bottom of the
-    // screen; a huge string would only make a huge texture.
-    constexpr std::size_t MAX_TEXT_BYTES = 1024;
-
-    // Plugin state. Only touched on Hyprland's main thread.
     HANDLE                           g_handle = nullptr;
-    SP<Config::Values::CStringValue> g_textValue;
-    CHyprSignalListener              g_onConfigReloaded;
-    std::optional<std::string>       g_runtimeText; // set with hl.plugin.hypr_custom_splash.set()
+    SP<Config::Values::CStringValue> g_configText;
+    std::optional<std::string>       g_override; // from set(); wins over the config
+    std::optional<std::string>       g_original; // Hyprland's own splash, kept while ours is shown
+    CHyprSignalListener              g_onReload;
+    SP<CEventLoopTimer>              g_timer; // Hyprland only fires timers that someone else still holds
 
-    // Config::STRING is std::string in 0.57; this also copes with const char*.
-    template <typename T> std::string toStdString(const T& value) {
-        if constexpr (std::is_pointer_v<T>)
-            return value ? std::string{value} : std::string{};
-        else
-            return std::string{value};
+    void notify(const std::string& text) {
+        HyprlandAPI::addNotification(g_handle, "[hypr-custom-splash] " + text, CHyprColor{1.0F, 0.3F, 0.3F, 1.0F}, 8000);
     }
 
-    std::string configuredText() {
-        if (!g_textValue)
-            return {};
-        return toStdString(g_textValue->value());
+    template <typename Fn> void guarded(Fn&& fn) noexcept {
+        try {
+            fn();
+        } catch (const std::exception& e) {
+            Log::logger->log(Log::ERR, "[hypr-custom-splash] {}", e.what());
+        } catch (...) {
+        }
     }
 
-    // Show an error notification. Best effort: if it fails there is nothing
-    // else to do.
-    void notifyError(const std::string& text) {
-        HyprlandAPI::addNotificationV2(g_handle, {
-                                                     {"text", std::string{"[hypr-custom-splash] "} + text},
-                                                     {"time", static_cast<uint64_t>(8000)},
-                                                     {"color", CHyprColor{1.0F, 0.3F, 0.3F, 1.0F}},
-                                                 });
+    // The null checks matter on shutdown, when Hyprland may already have
+    // torn some of these down before it unloads plugins.
+    void showSplash(const std::string& text) {
+        if (!g_pCompositor || g_pCompositor->m_currentSplash == text)
+            return; // unchanged: no redraw
+        g_pCompositor->m_currentSplash = text;
+        if (!State::monitorState() || !g_pHyprRenderer)
+            return;
+        for (const auto& monitor : State::monitorState()->monitors()) {
+            if (!monitor)
+                continue;
+            monitor->m_splash.reset();
+            g_pHyprRenderer->damageMonitor(monitor);
+        }
     }
 
-    bool usesChangingValues(std::string_view text) {
-        const auto names = hcs::tmpl::placeholders(text);
-        return std::ranges::any_of(names, [](const std::string& name) { return hcs::sysinfo::changesOverTime(name); });
+    // Just after the next full minute, so localtime has already rolled over.
+    std::chrono::milliseconds untilNextMinute() {
+        using namespace std::chrono;
+        const auto now = system_clock::now();
+        return duration_cast<milliseconds>(floor<minutes>(now) + minutes{1} + milliseconds{250} - now);
     }
 
-    void refreshSplash();
-
-    void onMinuteTimer() {
-        refreshSplash(); // exceptions are caught by the timer in hyprland_glue.cpp
+    void stopTimer() {
+        if (!g_timer)
+            return;
+        g_timer->cancel();
+        if (g_pEventLoopManager)
+            g_pEventLoopManager->removeTimer(g_timer);
+        g_timer.reset();
     }
 
-    // Decide what the splash should be and apply it.
-    //   runtime text (from set()) wins over the config value;
-    //   if both are empty, put back whatever Hyprland had before we touched it.
-    //   placeholders like {user} are filled in; if the text uses {time},
-    //   {date} or {uptime}, a timer refreshes it once a minute.
-    void refreshSplash() {
-        const std::string text = g_runtimeText.value_or(configuredText());
+    void apply();
 
-        if (text.empty()) {
-            hcs::glue::stopMinuteTimer();
-            hcs::glue::restoreOriginalSplash(); // no-op if we never changed it
+    void startTimer() {
+        if (g_timer || !g_pEventLoopManager)
+            return;
+        g_timer = makeShared<CEventLoopTimer>(
+            untilNextMinute(),
+            [](SP<CEventLoopTimer> self, void*) {
+                guarded(apply);
+                if (self == g_timer) // timers fire once; re-arm unless stopped meanwhile
+                    self->updateTimeout(untilNextMinute());
+            },
+            nullptr);
+        g_pEventLoopManager->addTimer(g_timer);
+    }
+
+    // Works out what the splash should be and shows it. With no text at all,
+    // Hyprland's own splash comes back.
+    void apply() {
+        const std::string text = g_override.value_or(g_configText ? g_configText->value() : "");
+
+        if (text.empty() || text.size() > MAX_TEXT_BYTES) {
+            stopTimer();
+            if (g_original)
+                showSplash(*g_original);
+            g_original.reset();
             return;
         }
 
-        if (text.size() > MAX_TEXT_BYTES) {
-            hcs::glue::stopMinuteTimer();
-            notifyError("splash text is longer than 1024 bytes, ignoring it");
-            return;
-        }
+        bool              timeDependent = false;
+        const std::string rendered      = hcs::renderTemplate(text, [&](std::string_view name) {
+            timeDependent |= hcs::isTimeDependent(name);
+            return hcs::systemValue(name);
+        });
 
-        // setSplash() only redraws when the result differs, so the timer
-        // causes at most one redraw per minute, and none if nothing changed.
-        hcs::glue::setSplash(hcs::tmpl::render(text, hcs::sysinfo::lookup));
-
-        if (usesChangingValues(text))
-            hcs::glue::startMinuteTimer(onMinuteTimer);
-        else
-            hcs::glue::stopMinuteTimer();
+        if (!g_original && g_pCompositor)
+            g_original = g_pCompositor->m_currentSplash;
+        showSplash(rendered);
+        timeDependent ? startTimer() : stopTimer();
     }
 
-    // ---- Lua functions: hl.plugin.hypr_custom_splash.<name>(...) ----
-    //
-    // On success they return true (or a value). On bad input they return
-    // nil, "message". They never call lua_error/luaL_check*: those longjmp
-    // over C++ frames, which is undefined behaviour.
-
-    int luaReturnError(lua_State* L, const char* message) {
-        lua_pushnil(L);
-        lua_pushstring(L, message);
+    // Lua functions, hl.plugin.hypr_custom_splash.*: on bad input they return
+    // nil, message. They never call lua_error or luaL_check*, which longjmp
+    // over C++ destructors.
+    template <typename Fn> int luaGuarded(lua_State* L, Fn&& fn) noexcept {
+        try {
+            return fn();
+        } catch (const std::exception& e) {
+            lua_pushnil(L);
+            lua_pushstring(L, e.what());
+        } catch (...) {
+            lua_pushnil(L);
+            lua_pushstring(L, "unknown error");
+        }
         return 2;
     }
 
-    // set(text): show `text` until reset() is called. Survives config reloads.
     int luaSet(lua_State* L) {
-        try {
-            if (lua_type(L, 1) != LUA_TSTRING)
-                return luaReturnError(L, "set(text): text must be a string");
-
+        return luaGuarded(L, [L] {
             std::size_t length = 0;
-            const char* data   = lua_tolstring(L, 1, &length);
-            std::string text{data, length};
-
-            if (text.empty())
-                return luaReturnError(L, "set(text): text is empty, use reset() instead");
-            if (text.size() > MAX_TEXT_BYTES)
-                return luaReturnError(L, "set(text): text is longer than 1024 bytes");
-
-            g_runtimeText = std::move(text);
-            refreshSplash();
+            const char* data   = lua_type(L, 1) == LUA_TSTRING ? lua_tolstring(L, 1, &length) : nullptr;
+            if (!data || length == 0 || length > MAX_TEXT_BYTES)
+                throw std::invalid_argument("set(text): text must be a string of 1 to 1024 bytes");
+            g_override.emplace(data, length);
+            apply();
             lua_pushboolean(L, 1);
             return 1;
-        } catch (const std::exception& e) {
-            return luaReturnError(L, e.what());
-        } catch (...) {
-            return luaReturnError(L, "set(text): unknown error");
-        }
+        });
     }
 
-    // reset(): forget set() and show a new random Hyprland splash.
-    // The configured text comes back on the next config reload.
     int luaReset(lua_State* L) {
-        try {
-            g_runtimeText.reset();
-            hcs::glue::stopMinuteTimer();
-            hcs::glue::setRandomSplash();
+        return luaGuarded(L, [L] {
+            g_override.reset();
+            apply();
             lua_pushboolean(L, 1);
             return 1;
-        } catch (const std::exception& e) {
-            return luaReturnError(L, e.what());
-        } catch (...) {
-            return luaReturnError(L, "reset(): unknown error");
-        }
+        });
     }
 
-    // get(): the splash text Hyprland is showing now.
     int luaGet(lua_State* L) {
-        try {
-            const std::string text = hcs::glue::currentSplash();
+        return luaGuarded(L, [L] {
+            const std::string text = g_pCompositor ? g_pCompositor->m_currentSplash : std::string{};
             lua_pushlstring(L, text.data(), text.size());
             return 1;
-        } catch (const std::exception& e) {
-            return luaReturnError(L, e.what());
-        } catch (...) {
-            return luaReturnError(L, "get(): unknown error");
-        }
+        });
     }
 
-    struct SLuaFunction {
-        const char*   name;
-        PLUGIN_LUA_FN fn;
-    };
+    constexpr std::pair<const char*, PLUGIN_LUA_FN> LUA_FUNCTIONS[] = {{"set", luaSet}, {"reset", luaReset}, {"get", luaGet}};
 
-    constexpr SLuaFunction LUA_FUNCTIONS[] = {
-        {"set", luaSet},
-        {"reset", luaReset},
-        {"get", luaGet},
-    };
-
-    void onConfigReloaded() {
-        try {
-            refreshSplash();
-        } catch (...) {
-            // Never let an exception reach Hyprland's event loop.
-        }
-    }
-
-    // Undo everything registered so far. Safe to call more than once.
-    void cleanup() {
-        g_onConfigReloaded.reset();
-        hcs::glue::stopMinuteTimer();
-
-        for (const auto& f : LUA_FUNCTIONS)
-            HyprlandAPI::removeLuaFunction(g_handle, LUA_NAMESPACE, f.name); // false if never added: fine
-
-        hcs::glue::restoreOriginalSplash();
-        g_runtimeText.reset();
-        // The config value is owned by Hyprland's plugin record and removed on unload.
-        g_textValue.reset();
+    // Undoes everything. Safe to call at any point, also more than once.
+    void cleanup() noexcept {
+        guarded([] {
+            g_onReload.reset();
+            stopTimer();
+            for (const auto& [name, fn] : LUA_FUNCTIONS)
+                HyprlandAPI::removeLuaFunction(g_handle, LUA_NAMESPACE, name);
+            g_override.reset();
+            g_configText.reset(); // Hyprland drops the registered value itself on unload
+            apply();              // no text left: puts Hyprland's splash back
+        });
     }
 
 } // namespace
@@ -220,53 +207,41 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() {
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_handle = handle;
 
-    // Refuse to load if these headers are not the running Hyprland's.
-    // Throwing is how a plugin tells Hyprland "don't load me".
-    const std::string hyprlandHash = __hyprland_api_get_hash();
-    const std::string pluginHash   = __hyprland_api_get_client_hash();
-    if (hyprlandHash != pluginHash) {
-        notifyError("built for a different Hyprland version. Rebuild it against the Hyprland you are running.");
+    if (std::string{__hyprland_api_get_hash()} != __hyprland_api_get_client_hash()) {
+        notify("built for a different Hyprland version. Rebuild it against the one you are running.");
         throw std::runtime_error("[hypr-custom-splash] version mismatch");
     }
 
     // PLUGIN_EXIT is not called when init fails, so undo our own work first.
     try {
-        g_textValue = makeShared<Config::Values::CStringValue>(
-            CONFIG_TEXT, "Text to show as the splash. Supports {user}, {hostname}, {kernel}, {uptime}, {time}, {date}. Empty keeps Hyprland's own splash.", "");
-        if (!HyprlandAPI::addConfigValueV2(handle, g_textValue))
+        g_configText = makeShared<Config::Values::CStringValue>(
+            "plugin:hypr-custom-splash:text", "Text to show as the splash. Supports {user} {hostname} {kernel} {uptime} {time} {date}.", "",
+            Config::Values::SStringValueOptions{.validator = [](const Config::STRING& text) -> std::expected<void, std::string> {
+                if (text.size() > MAX_TEXT_BYTES)
+                    return std::unexpected("longer than 1024 bytes");
+                return {};
+            }});
+        if (!HyprlandAPI::addConfigValueV2(handle, g_configText))
             throw std::runtime_error("could not register plugin:hypr-custom-splash:text");
 
-        for (const auto& f : LUA_FUNCTIONS) {
-            if (!HyprlandAPI::addLuaFunction(handle, LUA_NAMESPACE, f.name, f.fn))
-                throw std::runtime_error(std::string{"could not register Lua function "} + f.name + " (is the Lua config in use?)");
-        }
+        for (const auto& [name, fn] : LUA_FUNCTIONS)
+            if (!HyprlandAPI::addLuaFunction(handle, LUA_NAMESPACE, name, fn))
+                throw std::runtime_error(std::string{"could not register Lua function "} + name + " (this plugin needs the Lua config)");
 
-        g_onConfigReloaded = Event::bus()->m_events.config.reloaded.listen([] { onConfigReloaded(); });
-
-        refreshSplash();
+        g_onReload = Event::bus()->m_events.config.reloaded.listen([] { guarded(apply); });
+        apply();
     } catch (const std::exception& e) {
-        const std::string reason = e.what();
-        try {
-            cleanup();
-            notifyError("failed to load: " + reason);
-        } catch (...) {
-        }
-        throw std::runtime_error("[hypr-custom-splash] " + reason);
+        cleanup();
+        notify(std::string{"failed to load: "} + e.what());
+        throw;
     } catch (...) {
-        try {
-            cleanup();
-        } catch (...) {
-        }
-        throw std::runtime_error("[hypr-custom-splash] failed to load");
+        cleanup();
+        throw;
     }
 
-    return {PLUGIN_NAME, "Show your own text as the Hyprland splash", "Sangam Adhikari", PLUGIN_VERSION};
+    return {"hypr-custom-splash", "Show your own text as the Hyprland splash", "Sangam Adhikari", "0.1.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
-    try {
-        cleanup();
-    } catch (...) {
-        // Nothing sensible to do while being unloaded.
-    }
+    cleanup();
 }

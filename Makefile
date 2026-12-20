@@ -1,8 +1,7 @@
-# Thin wrapper around CMake, so `make` works the way plugin users expect.
-
+# Thin wrapper around CMake.
 PREFIX ?= $(HOME)/.local
 
-.PHONY: all release debug test install clean
+.PHONY: all release debug test smoke install format clean
 
 all: release
 
@@ -14,15 +13,22 @@ debug:
 	cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
 	cmake --build build-debug -j
 
-# Unit tests only; they don't need Hyprland installed.
+# Unit tests; no Hyprland needed.
 test:
 	cmake -S . -B build-tests -DHCS_BUILD_PLUGIN=OFF -DHCS_BUILD_TESTS=ON
 	cmake --build build-tests -j
 	ctest --test-dir build-tests --output-on-failure
 
-# Installs build/hypr-custom-splash.so to $(PREFIX)/lib/hyprland-plugins/
+# End-to-end checks in a nested Hyprland (needs a running Wayland session and jq).
+smoke: release
+	tests/smoke.sh build/hypr-custom-splash.so
+
+# Copies the plugin to $(PREFIX)/lib/hyprland-plugins/
 install: release
 	cmake --install build --prefix $(PREFIX)
+
+format:
+	clang-format -i src/*.cpp src/*.hpp tests/*.cpp
 
 clean:
 	rm -rf build build-debug build-tests

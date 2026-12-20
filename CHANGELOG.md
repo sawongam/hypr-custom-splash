@@ -1,42 +1,28 @@
 # Changelog
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
-Nothing has been released yet.
-
-## [0.2.0] - unreleased
-
-Target: Hyprland 0.57.2.
-
-### Added
-
-- Templates in the splash text: `{user}`, `{hostname}`, `{kernel}`, `{uptime}`, `{time}`, `{date}`. Unknown placeholders stay as written. `{{` and `}}` give literal braces.
-- The parser (`src/template.cpp`) and the value lookup (`src/sysinfo.cpp`) have no Hyprland dependency and are unit tested (`make test`).
-- If the text uses `{time}`, `{date}` or `{uptime}`, a timer refreshes it just after each full minute. The splash is only redrawn when the text actually changed. No timer runs for text without those placeholders.
-
-### Tested
-
-- `make test`: 65 checks pass, also under AddressSanitizer and UndefinedBehaviorSanitizer (g++ 13.3). Clean with `-Wall -Wextra -Wpedantic` on g++ and clang.
-- The plugin logic (set, reset, get, reload, empty config, timer start and stop, unload, ten load and unload cycles) passes in a throwaway harness that fakes the few Hyprland functions the plugin calls, under sanitizers. This tests the plugin's own decisions, not Hyprland.
-- **Still not built against the real Hyprland headers, and not loaded into Hyprland.**
 
 ## [0.1.0] - unreleased
 
-Target: Hyprland 0.57.2.
+First version. Target: Hyprland 0.57.2.
 
 ### Added
 
-- Config value `plugin:hypr-custom-splash:text` (Lua key `plugin.hypr_custom_splash.text`). Empty, the default, leaves Hyprland's splash alone.
-- Lua functions `hl.plugin.hypr_custom_splash.set(text)`, `.reset()` and `.get()`.
-- The configured text is applied again after every config reload. New monitors and resolution or scale changes keep the text without extra work, because Hyprland re-draws the splash from the stored text.
-- Version hash check: the plugin refuses to load against a different Hyprland build and shows a notification.
-- Unloading restores the splash Hyprland had before the plugin changed it.
-- `get()` (not in the original plan): returns the current splash, handy for scripts and for checking that the plugin works.
+- Config value `plugin:hypr-custom-splash:text` (Lua: `plugin.hypr_custom_splash.text`). Empty, the default, changes nothing. Text over 1024 bytes is reported as a config error.
+- Templates: `{user}`, `{hostname}`, `{kernel}`, `{uptime}`, `{time}`, `{date}`, with `{{` and `}}` for literal braces. Unknown placeholders stay as written.
+- A refresh just after each full minute, only when the text uses `{time}`, `{date}` or `{uptime}`, and a redraw only when the text changed.
+- Lua functions `hl.plugin.hypr_custom_splash.set(text)`, `reset()` and `get()`.
+- The text is kept across config reloads, monitor hotplug, and resolution and scale changes.
+- Version check: refuses to load on a different Hyprland build, with a notification.
+- Unloading stops the timer, removes the Lua functions and puts Hyprland's splash back.
+- `tests/smoke.sh` (`make smoke`): end-to-end checks in a nested Hyprland.
+- Lua recipes for rotating lists, splash files and random picks in `docs/CONFIG.md`.
 
 ### Not built, and why
 
-- The `setsplash` dispatcher from the plan: Hyprland 0.57 turned `addDispatcherV2` into a stub that always fails. Runtime control is through the Lua functions.
+- A `setsplash` dispatcher: in 0.57, `addDispatcherV2` is a stub that always fails. Lua functions replace it.
+- Rotation and splash packs inside the plugin: Hyprland's Lua config already has `hl.timer` and `io`, so a few lines of config do this (tested recipes in `docs/CONFIG.md`). The plugin stays small.
 
 ### Tested
 
-- Compiles without warnings (g++ 13.3, `-Wall -Wextra`, C++23) against hand-written stand-ins of the Hyprland 0.57.2 declarations listed in `docs/RESEARCH_NOTES.md`. This checks the plugin's own C++, not that the declarations match the real headers.
-- **Not yet built against the real Hyprland headers, and not yet loaded into Hyprland.** See `docs/TESTING.md`.
+On Arch Linux with Hyprland 0.57.2, in nested Hyprland sessions. See `docs/TESTING.md`.

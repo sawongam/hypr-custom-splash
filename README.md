@@ -1,125 +1,120 @@
 # hypr-custom-splash
 
-Put your own text on the Hyprland wallpaper instead of a random quote.
+A Hyprland plugin that replaces the random splash text on the default wallpaper with your own text.
 
 > **Unofficial third-party plugin.** It is not made or supported by the Hyprland project. Please report problems here, not to Hyprland.
 
-> **Status: early development, nothing released.** v0.1 and v0.2 are written but have **not yet been built against the real Hyprland headers or loaded into Hyprland**. Until that happens, treat everything under "Usage" as expected behaviour, not tested behaviour. See [`docs/TESTING.md`](docs/TESTING.md) for what has and hasn't been run.
+## Why
 
-## Why this exists
+Hyprland draws a random line ("Help I forgot to install kitty", ...) at the bottom of its default wallpaper. The lines are compiled into Hyprland, and you can change their color, font or turn them off, but not what they say. The maintainers decided not to add this to core ([hyprwm/Hyprland#4354](https://github.com/hyprwm/Hyprland/issues/4354)) and pointed people to plugins. This is that plugin.
 
-When you start Hyprland with its default wallpaper, it draws a small line of text in the corner: "Help I forgot to install kitty", "something <time here> and still no new splash", and so on. It's picked at random from a list that is compiled into Hyprland itself.
+## Features
 
-You can change its color (`misc:col.splash`), its font (`misc:splash_font_family`) or turn it off (`misc:disable_splash_rendering`). You can't change what it says.
-
-I wanted my own text there. Something personal that I see every time I log in to my Arch setup. Hyprland's maintainers have decided not to add this to core ([hyprwm/Hyprland#4354](https://github.com/hyprwm/Hyprland/issues/4354)), and a plugin is the way they point people to. So this is that plugin.
-
-## What it does
-
-**Written, not yet tested in Hyprland (v0.1, v0.2)**
-
-- Set your own splash from your config: `plugin.hypr_custom_splash.text`
-- Change it while Hyprland is running: `hl.plugin.hypr_custom_splash.set(text)`, `reset()`, `get()`
-- Picks up config reloads; keeps your text on new monitors and after resolution or scale changes
-- Leaves Hyprland's splash alone if you don't set anything, and puts it back when unloaded
-- Templates in the text: `{user}`, `{hostname}`, `{kernel}`, `{uptime}`, `{time}`, `{date}`, refreshed once a minute only when the text needs it (the template parser is unit tested)
-
-**Planned**
-
-- A list of splashes that rotate on a timer or on a keybind
-- Splash packs: themed text files you can share
-- Commands to read the current splash and pick another one
+- Set the splash from `hyprland.lua`, with live values: `{user}`, `{hostname}`, `{kernel}`, `{uptime}`, `{time}`, `{date}`
+- Change it at runtime from Lua, a keybind or `hyprctl`: `set(text)`, `reset()`, `get()`
+- Keeps your text across config reloads, new monitors, and resolution or scale changes
+- `{time}`, `{date}` and `{uptime}` refresh once a minute, and only when the text uses them
+- Rotating lists and splash files are a few lines of Lua (see [recipes](docs/CONFIG.md#recipes))
+- Changes nothing if you set no text, and puts Hyprland's own splash back when unloaded
+- Refuses to load on a Hyprland version it wasn't built for, instead of crashing
 
 ## Install
 
-Requires Hyprland 0.57.x with its development headers (on Arch the `hyprland` package ships them in `/usr/include/hyprland`), a C++23 compiler, CMake and pkg-config.
-
-### Build it yourself
+You need Hyprland 0.57.x, CMake, pkg-config and a C++23 compiler. On Arch, the `hyprland` package already includes the headers.
 
 ```bash
 git clone https://github.com/sawongam/hypr-custom-splash
 cd hypr-custom-splash
 make            # builds build/hypr-custom-splash.so
 make install    # copies it to ~/.local/lib/hyprland-plugins/
-make test       # unit tests; these don't need Hyprland
 ```
 
-Then load it from `hyprland.lua`:
+Load it from `~/.config/hypr/hyprland.lua`:
 
 ```lua
 hl.plugin.load(os.getenv("HOME") .. "/.local/lib/hyprland-plugins/hypr-custom-splash.so")
 ```
 
-Or try it once without touching your config:
+Or try it once without editing your config: `hyprctl plugin load "$PWD/build/hypr-custom-splash.so"`.
+
+**Rebuild after every Hyprland update.** Plugins are tied to one Hyprland build. This one shows an error and refuses to load on any other.
+
+<details>
+<summary>hyprpm (not tested yet)</summary>
+
+On Arch, `hyprpm` is a separate package: `sudo pacman -S hyprpm`. The repo has a `hyprpm.toml`, but installing through hyprpm hasn't been tested yet.
 
 ```bash
-hyprctl plugin load "$PWD/build/hypr-custom-splash.so"
-```
-
-Rebuild after every Hyprland update. The plugin refuses to load if it was built for a different Hyprland version.
-
-### hyprpm (planned)
-
-On Arch, `hyprpm` is its own package: `sudo pacman -S hyprpm`. The repo has a `hyprpm.toml`, but installing through hyprpm hasn't been tested yet.
-
-```bash
+hyprpm update
 hyprpm add https://github.com/sawongam/hypr-custom-splash
 hyprpm enable hypr-custom-splash
 ```
 
-## Usage
+</details>
 
-In `~/.config/hypr/hyprland.lua`:
+## Usage
 
 ```lua
 hl.config({
   plugin = {
     hypr_custom_splash = {
-      text = "hello from my arch box",
-      -- or with templates: "{user}@{hostname} · {time}"
+      text = "{user}@{hostname} · {time}",
     },
   },
 })
 ```
 
-Note the underscores: Hyprland names plugin values for Lua with `-` turned into `_`.
+Note the underscores: Hyprland turns `-` into `_` in plugin names for Lua.
 
 At runtime:
 
 ```bash
-hyprctl dispatch 'hl.plugin.hypr_custom_splash.set("new text")'
-hyprctl dispatch 'hl.plugin.hypr_custom_splash.reset()'
+hyprctl eval 'hl.plugin.hypr_custom_splash.set("deploy day")'
+hyprctl eval 'hl.plugin.hypr_custom_splash.reset()'   # back to the configured text
+hyprctl splash                                        # prints the current splash
 ```
 
-Every option and function is in [`docs/CONFIG.md`](docs/CONFIG.md).
+Use `hyprctl eval`, not `hyprctl dispatch`: in 0.57, `dispatch` expects a dispatcher, not Lua code.
 
-## Important: where the splash shows up
+Every option, function and recipe is in [`docs/CONFIG.md`](docs/CONFIG.md).
 
-Hyprland draws the splash on its **built-in background**. What you see depends on your wallpaper tool:
+## Where the splash shows up
 
-- **No wallpaper tool:** you see Hyprland's splash, so you see this plugin's text.
-- **hyprpaper:** hyprpaper draws Hyprland's splash on top of your wallpaper by default (its `splash` option, default `true`). Whether it picks up text set by this plugin, and when, **hasn't been tested yet**. It most likely reads the text once when hyprpaper starts.
-- **swww, swaybg and similar:** they paint over Hyprland's background, so you won't see the splash.
+Hyprland draws the splash on its built-in background. What you see depends on your wallpaper tool:
 
-`misc:disable_splash_rendering = true` hides the splash, including this plugin's text.
+| Setup | What you see |
+| ----- | ------------ |
+| No wallpaper tool | Your text, updated immediately. |
+| **hyprpaper** | hyprpaper draws the splash itself on top of your wallpaper (its `splash` option, on by default). It reads the text **once, when hyprpaper starts**. Text set in `hyprland.lua` shows up normally. After `set()` at runtime, restart hyprpaper to see the change. |
+| swww, swaybg and similar | Nothing. They cover Hyprland's background. |
+
+`misc:disable_splash_rendering = true` hides Hyprland's splash, including this plugin's text. `misc:col.splash` and `misc:splash_font_family` still style it. There is no font size option: Hyprland sizes the splash from the monitor height.
 
 ## Compatibility
 
-Hyprland plugins are built against one specific Hyprland version and refuse to load on another.
-
 | Hyprland | Status |
 | -------- | ------ |
-| 0.57.2 | Target. Written against its source; not yet built or loaded. |
+| 0.57.2 (Arch `hyprland 0.57.2-4`) | Tested: builds without warnings, and all end-to-end checks in `tests/smoke.sh` pass. |
 
-The CI workflow in `.github/workflows/ci.yml` builds against whatever `hyprland` package Arch ships on the day it runs. It is not enabled yet.
+CI (`.github/workflows/ci.yml`) builds against whatever Hyprland Arch ships on the day it runs, and runs the unit tests.
+
+## Development
+
+```bash
+make test     # unit tests, no Hyprland needed
+make smoke    # end-to-end checks in a nested Hyprland window; your session is not touched
+make format   # clang-format
+```
+
+How it works and why it's done this way: [`docs/RESEARCH_NOTES.md`](docs/RESEARCH_NOTES.md). Test log and manual checklist: [`docs/TESTING.md`](docs/TESTING.md).
 
 ## Contributing
 
-Issues and pull requests are welcome, in this repo. Please don't report problems with this plugin to the Hyprland project, since they didn't write it.
+Issues and pull requests are welcome in this repo. Please don't report problems with this plugin to the Hyprland project, since they didn't write it.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See [`LICENSE`](LICENSE).
 
 ## About
 

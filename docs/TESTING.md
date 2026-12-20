@@ -1,74 +1,46 @@
 # Testing
 
-Two kinds of tests:
+| Kind | Command | Needs |
+| ---- | ------- | ----- |
+| Unit tests (template parser, system values) | `make test` | a C++23 compiler |
+| End-to-end checks | `make smoke` | Hyprland and a running Wayland session, `jq` |
+| Visual and edge cases | the checklist below | Hyprland |
 
-- **Unit tests** for the parts with no Hyprland dependency. Run with `make test`.
-- **Manual tests** for everything that needs a running Hyprland. The checklist below is the record. Tick an item only after running it, and write the date, Hyprland version and machine.
+`make smoke` starts a **nested** Hyprland (a window inside your session) with a throwaway config, runs every check against the real plugin, and closes it. Your own session and config are never touched. Run it after every Hyprland update, before changing the compatibility table.
 
-## Log of what has been run
+## Log
 
 | Date | Where | What | Result |
 | ---- | ----- | ---- | ------ |
-| 2026-12-15 | Cloud container, Ubuntu 24.04, g++ 13.3, no Hyprland | v0.1 `main.cpp` and `hyprland_glue.cpp` compiled with `-fsyntax-only -Wall -Wextra -std=c++23` against hand-written stand-ins for the researched Hyprland declarations | No errors, no warnings. Says nothing about the real headers. |
-| 2026-12-15 | Same | v0.2 `make test` | 65 checks, 0 failed. Same result with `-fsanitize=address,undefined`. No warnings with `-Wall -Wextra -Wpedantic` (g++ 13.3, clang). |
-| 2026-12-15 | Same | v0.2 plugin logic in a throwaway harness (not in the repo) that fakes the Hyprland calls: empty config leaves the splash alone; `set` with a template fills it in and redraws both fake monitors; reload with the same text doesn't redraw; bad `set` input returns `nil, message`; `reset`; config text with `{{x}}`; `{time}` starts the timer and plain text stops it; empty config restores; unload restores and removes the Lua functions; the listener is gone after unload; ten load and unload cycles. With sanitizers. | All passed. Tests the plugin's own decisions only. |
+| 2026-12-20 | Arch Linux, Hyprland 0.57.2-4 (commit `11cbc6c`), g++ 16.2, Lua 5.5.1 | `make`: build against `/usr/include/hyprland` | No warnings (`-Wall -Wextra -Wpedantic`). Exports `pluginAPIVersion`, `pluginInit`, `pluginExit`; no `STB_GNU_UNIQUE` symbols. |
+| 2026-12-20 | Same | `make test`, also with `-fsanitize=address,undefined`, and a clang++ syntax check | 46 checks, 0 failed; clean. |
+| 2026-12-20 | Same, nested session | `tests/smoke.sh` | All 22 checks pass (list below). |
+| 2026-12-20 | Same, nested session | Manual checklist below | All ticked items passed. |
 
-## Manual checklist (needs a running Hyprland 0.57.x)
+## What `tests/smoke.sh` checks
 
-Safest first: a nested session (start `Hyprland` from inside your current Wayland session) or a second TTY. Load into your main session only after that works.
+Loads from `hyprland.lua`; config text with templates; no config errors; `set()`/`get()`/`reset()` and their return values; `set(42)`, `set("")` and over-long text are refused without changing anything; escapes and unknown placeholders; `set()` survives a reload; `reset()` brings back the config text; the dotted config key; over-long config text is a config error; no text means Hyprland's own splash; text kept after hotplugging an output and changing its mode and scale; unload restores Hyprland's splash and removes the Lua functions; 10 load/unload cycles; the `.so` is unmapped after unload.
 
-### Build
+## Manual checklist
 
-- [ ] `make` builds `build/hypr-custom-splash.so` against `/usr/include/hyprland` with no errors.
-- [ ] `nm -D --defined-only build/hypr-custom-splash.so | grep plugin` shows `pluginAPIVersion`, `pluginInit`, `pluginExit`.
-- [ ] `readelf -Ws build/hypr-custom-splash.so | grep UNIQUE` prints nothing (so it can be unloaded).
+Tested 2026-12-20, Hyprland 0.57.2, nested session, with screenshots (`grim`):
 
-### Load and show text
-
-- [ ] `hyprctl plugin load $PWD/build/hypr-custom-splash.so` succeeds; `hyprctl plugin list` shows it.
-- [ ] With no config text, the splash doesn't change.
-- [ ] `hyprctl dispatch 'hl.plugin.hypr_custom_splash.set("test one")'` shows "test one" on every monitor.
-- [ ] `hyprctl splash` prints "test one" (if that command exists in 0.57).
-- [ ] `hyprctl dispatch 'hl.plugin.hypr_custom_splash.get()'` returns the text (check how hyprctl shows return values).
-- [ ] `set(42)` and `set("")` return an error and change nothing.
-
-### Config
-
-- [ ] `hl.config({ plugin = { hypr_custom_splash = { text = "from config" } } })` in `hyprland.lua` plus `hyprctl reload` shows "from config".
-- [ ] The dotted form `["plugin.hypr_custom_splash.text"]` works too.
-- [ ] Try the dashed form `["hypr-custom-splash"]` and record whether it works.
-- [ ] Change the text in the config and reload: the new text shows.
-- [ ] Empty the text and reload: Hyprland's original splash comes back.
-- [ ] After `set()`, a reload keeps the runtime text.
-- [ ] `reset()` shows a random Hyprland splash; the next reload brings the config text back.
-- [ ] `misc:disable_splash_rendering = true` hides it; the plugin doesn't fight it.
-- [ ] Check whether `misc:col.splash` and `misc:splash_font_family` exist (`hyprctl getoption`).
-
-### Templates (v0.2)
-
-- [ ] `set("{user}@{hostname} {kernel}")` shows the real values.
-- [ ] `set("{time}")` changes at the next full minute, and not more often (watch `hyprctl` / GPU use, or add a log).
-- [ ] `set("plain")` after a `{time}` text stops the minute refresh.
-- [ ] `set("{{time}}")` shows `{time}` literally and doesn't start a timer.
-
-### Monitors
-
-- [ ] Turn a monitor off and on (`hyprctl keyword` / Lua equivalent, or unplug): text is kept.
-- [ ] Change scale or resolution: text is kept and re-rendered at the right size.
-- [ ] Hotplug a second monitor: it shows the text.
-
-### Unload and reload
-
-- [ ] `hyprctl plugin unload <path>` restores the splash that was there before.
-- [ ] Load and unload ten times in a row without a crash or leak in behaviour.
-- [ ] After unload, `hl.plugin.hypr_custom_splash` is gone.
-
-### Wrong version
-
-- [ ] A `.so` built against other headers refuses to load and shows a notification (e.g. build against a different Hyprland version in a container).
-
-### hyprpaper
-
-- [ ] With hyprpaper running and `splash = true` (its default), does hyprpaper show the plugin's text? After `set()`? After restarting hyprpaper?
-- [ ] With `splash = false` in `hyprpaper.conf`, is any splash visible?
-- [ ] Record the result in the README's "where the splash shows up" section.
+- [x] The text is actually drawn on screen, bottom centre (screenshot).
+- [x] Hotplugged output shows the text (screenshot).
+- [x] After a mode and scale change it is redrawn at the new size (screenshot).
+- [x] `misc:col.splash` and `misc:splash_font_family` style the plugin's text (red serif screenshot).
+- [x] `{time}` changes right at the minute (observed 10:22 → 10:23 at :00.75); text without time placeholders starts no timer.
+- [x] After unloading with a `{time}` timer running, Hyprland survives the next minute tick (timer really removed).
+- [x] Loading a second copy fails cleanly, and the first copy keeps working.
+- [x] A forced version mismatch (a scratch build with the check inverted) is refused with "version mismatch". Hyprland keeps running.
+- [x] Exiting Hyprland with the plugin loaded and a timer running: exit code 0, no crash report.
+- [x] hyprpaper 0.8.5: draws the plugin's text, read once at hyprpaper start; a later `set()` is not picked up until hyprpaper restarts (screenshots).
+- [x] Recipes in `CONFIG.md`: rotation with `hl.timer` (no stacking after 3 reloads), splash file, random pick, keybind registration (`hyprctl binds`), from a cold start.
+- [x] The dashed config key is rejected as an unknown key.
+- [x] `hyprctl dispatch '<lua>'` doesn't run Lua in 0.57; `hyprctl eval` and `hyprctl repl` do.
+- [ ] Pressing the keybind physically (registration checked, key press not simulated).
+- [ ] The plugin's own notification on version mismatch, seen on screen (Hyprland's own error message was seen).
+- [ ] A real monitor unplugged and plugged back in (nested outputs were used).
+- [ ] Loaded in a main (non-nested) session.
+- [ ] Install through `hyprpm`.
+- [ ] swww / swaybg covering the splash.
