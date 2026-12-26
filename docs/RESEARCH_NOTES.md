@@ -2,8 +2,6 @@
 
 How Hyprland 0.57.2 handles the splash and plugins, as far as this plugin depends on it. Everything here was checked on 2026-12-20 on Arch Linux against the installed `hyprland 0.57.2-4` (commit `11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947`): the headers in `/usr/include/hyprland`, the Lua stubs in `/usr/share/hypr/stubs/hl.meta.lua`, and the running compositor (nested sessions, see [`TESTING.md`](TESTING.md)).
 
-An earlier draft of these notes was written in a cloud container without Hyprland, from source excerpts fetched over the web. The plugin from that draft never compiled. The corrections are listed at the end.
-
 `ItsOhen/splash_thing` (GPL) was not used. Nothing in this project comes from it.
 
 ## 1. How the splash works
@@ -35,7 +33,7 @@ const char* __hyprland_api_get_hash();                // running Hyprland
 const char* __hyprland_api_get_client_hash();          // headers the plugin was built with (inline)
 ```
 
-- `addDispatcherV2` / `removeDispatcher` exist in the header but always return `false` in 0.57 (from the earlier draft's reading of `PluginAPI.cpp`; consistent with dispatchers now being Lua functions). Not used.
+- `addDispatcherV2` / `removeDispatcher` exist in the header but always return `false` in 0.57 (from reading `PluginAPI.cpp`, not tested; consistent with dispatchers now being Lua functions). Not used.
 - `PLUGIN_EXIT` is not called if `PLUGIN_INIT` throws, so init cleans up after itself.
 - `CPlugin` (`src/plugins/PluginSystem.hpp`) tracks config values, dispatchers, hyprctl commands and layouts per plugin, but not Lua functions. The plugin removes its Lua functions itself. Tested: Hyprland removes the config value on unload.
 - Loading a second copy fails at `addConfigValueV2` (duplicate name). Its cleanup calls `removeLuaFunction` with its own handle, and the first copy's functions keep working (tested).
@@ -93,14 +91,3 @@ hyprpaper draws the splash itself on its wallpaper layer (option `splash`, defau
 - **Internals** (section 1, timers) are not plugin API. Any Hyprland release may rename them, and the build then fails loudly. The version hash check stops a stale build from loading.
 - **Shutdown:** on exit Hyprland unloads plugins while tearing down. Every global the plugin touches is null-checked. Tested: clean exit with a timer running.
 - **Exceptions:** every entry point (init, exit, Lua callbacks, reload listener, timer) catches everything.
-
-## Corrections to the earlier draft
-
-| Draft said | Actually |
-| ---------- | -------- |
-| Reset with `g_pCompositor->setRandomSplash()` | It's private, so the draft didn't compile. `reset()` now goes back to the configured text or to Hyprland's original splash. |
-| Lua headers from `lua54` / `lua5.4` | Hyprland links Lua 5.5. |
-| `hyprctl dispatch 'hl.plugin....set("x")'` | Fails in 0.57. Use `hyprctl eval`. |
-| `misc:col.splash`, `misc:splash_font_family` unconfirmed | Both exist and apply to the plugin's text. |
-| How hyprpaper gets the text: unknown | Over IPC, once at hyprpaper start. |
-| `hl.config` dashed key: unknown | Rejected as an unknown key. |
