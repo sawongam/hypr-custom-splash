@@ -42,6 +42,6 @@ Tested 2026-12-20, Hyprland 0.57.2, nested session, with screenshots (`grim`):
 - [ ] Pressing the keybind physically (registration checked, key press not simulated).
 - [ ] The plugin's own notification on version mismatch, seen on screen (Hyprland's own error message was seen).
 - [ ] A real monitor unplugged and plugged back in (nested outputs were used).
-- [ ] Loaded in a main (non-nested) session.
+- [x] Loaded in a main (non-nested) session from `hyprland.lua` with `hyprctl reload` (2026-12-26, 0.57.2-5, one monitor).
 - [ ] Install through `hyprpm`.
 - [ ] swww / swaybg covering the splash.
