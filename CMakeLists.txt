@@ -16,15 +16,16 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 if(HCS_BUILD_PLUGIN)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET hyprland pixman-1 libdrm pangocairo libinput libudev wayland-server xkbcommon)
+    pkg_check_modules(DEPS REQUIRED hyprland pixman-1 libdrm pangocairo libinput libudev wayland-server xkbcommon)
     # Headers only, for <lua.h>: the Lua symbols come from the Hyprland
     # process. Must be the Lua version Hyprland links (5.5 on Arch).
-    pkg_search_module(LUA REQUIRED IMPORTED_TARGET lua lua5.5 lua55)
+    pkg_search_module(LUA REQUIRED lua lua5.5 lua55)
 
     add_library(hypr-custom-splash SHARED src/main.cpp src/template.cpp)
     set_target_properties(hypr-custom-splash PROPERTIES PREFIX "")
     target_include_directories(hypr-custom-splash SYSTEM PRIVATE ${DEPS_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
     target_compile_options(hypr-custom-splash PRIVATE ${DEPS_CFLAGS_OTHER})
+    target_compile_definitions(hypr-custom-splash PRIVATE HCS_VERSION="${PROJECT_VERSION}")
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         # Otherwise g++ may emit STB_GNU_UNIQUE symbols, and a .so with those
         # can never really be unloaded.

@@ -14,12 +14,13 @@
 | ---- | ----- | ---- | ------ |
 | 2026-12-20 | Arch Linux, Hyprland 0.57.2-4 (commit `11cbc6c`), g++ 16.2, Lua 5.5.1 | `make`: build against `/usr/include/hyprland` | No warnings (`-Wall -Wextra -Wpedantic`). Exports `pluginAPIVersion`, `pluginInit`, `pluginExit`; no `STB_GNU_UNIQUE` symbols. |
 | 2026-12-20 | Same | `make test`, also with `-fsanitize=address,undefined`, and a clang++ syntax check | 46 checks, 0 failed; clean. |
-| 2026-12-20 | Same, nested session | `tests/smoke.sh` | All 22 checks pass (list below). |
+| 2026-12-20 | Same, nested session | `tests/smoke.sh` | All 22 checks at the time pass. |
 | 2026-12-20 | Same, nested session | Manual checklist below | All ticked items passed. |
+| 2026-12-26 | Arch Linux, Hyprland 0.57.2-5 (commit `11cbc6c`), g++ 16.2.1, Lua 5.5.1 | `make`, `make test`, `tests/smoke.sh` | No warnings; 46 unit checks and all 23 smoke checks pass. Manual checklist not repeated. |
 
 ## What `tests/smoke.sh` checks
 
-Loads from `hyprland.lua`; config text with templates; no config errors; `set()`/`get()`/`reset()` and their return values; `set(42)`, `set("")` and over-long text are refused without changing anything; escapes and unknown placeholders; `set()` survives a reload; `reset()` brings back the config text; the dotted config key; over-long config text is a config error; no text means Hyprland's own splash; text kept after hotplugging an output and changing its mode and scale; unload restores Hyprland's splash and removes the Lua functions; 10 load/unload cycles; the `.so` is unmapped after unload.
+Loads from `hyprland.lua`; config text with templates; no config errors; `set()`/`get()`/`reset()` and their return values; `set(42)`, `set("")` and over-long text are refused without changing anything; escapes and unknown placeholders; `set()` survives a reload; `reset()` brings back the config text; the dotted config key; over-long config text is a config error and is not shown; no text means Hyprland's own splash; text kept after hotplugging an output and changing its mode and scale; unload restores Hyprland's splash and removes the Lua functions; 10 load/unload cycles; the `.so` is unmapped after unload.
 
 ## Manual checklist
 

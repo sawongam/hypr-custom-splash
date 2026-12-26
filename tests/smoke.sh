@@ -4,22 +4,39 @@
 # session and config are never touched. Usage: make && tests/smoke.sh
 set -uo pipefail
 
-so="$(realpath "${1:-build/hypr-custom-splash.so}")"
-dir="$(mktemp -d)"
-trap 'hyprctl -i "$sig" dispatch "hl.dsp.exit()" >/dev/null 2>&1; sleep 1; kill "$pid" 2>/dev/null; rm -rf "$dir"' EXIT
-cp "$so" "$dir/plugin.so" # a copy, so rebuilding while this runs is safe
+for tool in Hyprland hyprctl jq; do
+    command -v "$tool" >/dev/null || { echo "$tool is needed but not installed"; exit 1; }
+done
+
+so="${1:-build/hypr-custom-splash.so}"
+dir="$(mktemp -d)" || exit 1
+pid=""
+sig=""
+cleanup() {
+    # Never call hyprctl with an empty -i: it falls back to the session you are
+    # sitting in, and this would close it.
+    if [[ -n "$sig" ]]; then
+        timeout 5 hyprctl -i "$sig" dispatch "hl.dsp.exit()" >/dev/null 2>&1
+        sleep 1
+    fi
+    [[ -n "$pid" ]] && kill "$pid" 2>/dev/null
+    rm -rf "$dir"
+}
+trap cleanup EXIT
+cp "$so" "$dir/plugin.so" || exit 1 # a copy, so rebuilding while this runs is safe
 
 config() { printf 'hl.plugin.load("%s")\n%s\n' "$dir/plugin.so" "$1" >"$dir/hyprland.lua"; }
 config 'hl.config({ plugin = { hypr_custom_splash = { text = "from config {user}" } } })'
 
 Hyprland --config "$dir/hyprland.lua" >"$dir/log" 2>&1 &
 pid=$!
+ready=0
 for _ in $(seq 50); do
     sig="$(hyprctl instances -j 2>/dev/null | jq -r ".[] | select(.pid == $pid) | .instance")"
-    [[ -n "$sig" ]] && hyprctl -i "$sig" splash >/dev/null 2>&1 && break
+    [[ -n "$sig" ]] && timeout 5 hyprctl -i "$sig" splash >/dev/null 2>&1 && ready=1 && break
     sleep 0.2
 done
-[[ -n "${sig:-}" ]] || { echo "nested Hyprland did not start, see $dir/log"; exit 1; }
+((ready)) || { echo "nested Hyprland did not start. End of its log:"; tail -n 20 "$dir/log"; exit 1; }
 
 h() { timeout 5 hyprctl -i "$sig" "$@"; }
 fails=0
@@ -53,6 +70,7 @@ expect "dotted config key" "dotted" "$(h splash)"
 config 'hl.config({ plugin = { hypr_custom_splash = { text = string.rep("y", 2000) } } })'
 reload
 expect "too long config text is a config error" "1" "$(h configerrors | grep -c 'longer than 1024 bytes')"
+expect "too long config text is not shown" "0" "$(h splash | grep -c yyyy)"
 
 config '-- no text'
 reload

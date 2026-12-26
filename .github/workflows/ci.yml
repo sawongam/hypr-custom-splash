@@ -30,5 +30,7 @@ jobs:
 
       - name: Check exports and unloadability
         run: |
-          nm -D --defined-only build/hypr-custom-splash.so | grep -E 'pluginAPIVersion|pluginInit|pluginExit'
+          for symbol in pluginAPIVersion pluginInit pluginExit; do
+            nm -D --defined-only build/hypr-custom-splash.so | grep -w "$symbol"
+          done
           ! readelf -Ws build/hypr-custom-splash.so | grep -q UNIQUE

@@ -21,9 +21,15 @@
 #include "template.hpp"
 
 #include <chrono>
+#include <cstddef>
+#include <exception>
+#include <expected>
+#include <format>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/config/values/types/StringValue.hpp>
@@ -134,7 +140,10 @@ namespace {
         if (!g_original && g_pCompositor)
             g_original = g_pCompositor->m_currentSplash;
         showSplash(rendered);
-        timeDependent ? startTimer() : stopTimer();
+        if (timeDependent)
+            startTimer();
+        else
+            stopTimer();
     }
 
     // Lua functions, hl.plugin.hypr_custom_splash.*: on bad input they return
@@ -158,7 +167,7 @@ namespace {
             std::size_t length = 0;
             const char* data   = lua_type(L, 1) == LUA_TSTRING ? lua_tolstring(L, 1, &length) : nullptr;
             if (!data || length == 0 || length > MAX_TEXT_BYTES)
-                throw std::invalid_argument("set(text): text must be a string of 1 to 1024 bytes");
+                throw std::invalid_argument(std::format("set(text): text must be a string of 1 to {} bytes", MAX_TEXT_BYTES));
             g_override.emplace(data, length);
             apply();
             lua_pushboolean(L, 1);
@@ -185,13 +194,14 @@ namespace {
 
     constexpr std::pair<const char*, PLUGIN_LUA_FN> LUA_FUNCTIONS[] = {{"set", luaSet}, {"reset", luaReset}, {"get", luaGet}};
 
-    // Undoes everything. Safe to call at any point, also more than once.
+    // Undoes everything. Safe to call at any point, also more than once. The
+    // steps are guarded separately, so one failing doesn't skip the rest.
     void cleanup() noexcept {
+        guarded([] { g_onReload.reset(); });
+        guarded(stopTimer);
+        for (const auto& [name, fn] : LUA_FUNCTIONS)
+            guarded([name] { HyprlandAPI::removeLuaFunction(g_handle, LUA_NAMESPACE, name); });
         guarded([] {
-            g_onReload.reset();
-            stopTimer();
-            for (const auto& [name, fn] : LUA_FUNCTIONS)
-                HyprlandAPI::removeLuaFunction(g_handle, LUA_NAMESPACE, name);
             g_override.reset();
             g_configText.reset(); // Hyprland drops the registered value itself on unload
             apply();              // no text left: puts Hyprland's splash back
@@ -218,7 +228,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             "plugin:hypr-custom-splash:text", "Text to show as the splash. Supports {user} {hostname} {kernel} {uptime} {time} {date}.", "",
             Config::Values::SStringValueOptions{.validator = [](const Config::STRING& text) -> std::expected<void, std::string> {
                 if (text.size() > MAX_TEXT_BYTES)
-                    return std::unexpected("longer than 1024 bytes");
+                    return std::unexpected(std::format("longer than {} bytes", MAX_TEXT_BYTES));
                 return {};
             }});
         if (!HyprlandAPI::addConfigValueV2(handle, g_configText))
@@ -239,7 +249,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw;
     }
 
-    return {"hypr-custom-splash", "Show your own text as the Hyprland splash", "Sangam Adhikari", "0.1.0"};
+    return {"hypr-custom-splash", "Show your own text as the Hyprland splash", "Sangam Adhikari", HCS_VERSION};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

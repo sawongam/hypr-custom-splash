@@ -94,7 +94,7 @@ Hyprland draws the splash on its built-in background. What you see depends on yo
 
 | Hyprland | Status |
 | -------- | ------ |
-| 0.57.2 (Arch `hyprland 0.57.2-4`) | Tested: builds without warnings, and all end-to-end checks in `tests/smoke.sh` pass. |
+| 0.57.2 (Arch `hyprland 0.57.2-5`) | Tested: builds without warnings, and all end-to-end checks in `tests/smoke.sh` pass. |
 
 CI (`.github/workflows/ci.yml`) builds against whatever Hyprland Arch ships on the day it runs, and runs the unit tests.
 
