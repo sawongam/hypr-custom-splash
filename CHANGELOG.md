@@ -2,6 +2,22 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `make install-hook` (Arch): a pacman hook that rebuilds the plugin after every Hyprland update. `make uninstall-hook` removes it.
+- `make rebuild`: clean build and install, for use after a Hyprland update.
+
+### Changed
+
+- `make install` swaps the new file into place instead of copying over the old one, so it is safe while Hyprland has the plugin loaded.
+- The config examples check that the plugin is loaded, so a plugin that needs a rebuild no longer causes a config error.
+
+### Fixed
+
+- `make smoke` failed with "Permission denied" in a fresh clone.
+
 ## [0.1.0] - 2026-12-26
 
 First version. Target: Hyprland 0.57.2.

@@ -23,6 +23,14 @@ hl.config({ plugin = { hypr_custom_splash = { text = "hello from my arch box" } 
 hl.config({ ["plugin.hypr_custom_splash.text"] = "hello from my arch box" })
 ```
 
+If the plugin isn't loaded, for example after a Hyprland update, Hyprland reports the key as unknown in a red banner. Check for the plugin first and you get Hyprland's own splash instead:
+
+```lua
+if hl.plugin.hypr_custom_splash then
+  hl.config({ plugin = { hypr_custom_splash = { text = "hello from my arch box" } } })
+end
+```
+
 The dashed form (`["hypr-custom-splash"]`) does **not** work. Hyprland reports it as an unknown key.
 
 The value is applied when the plugin loads and after every config reload. If you remove it, Hyprland's own splash comes back.
@@ -124,7 +132,9 @@ local splashes = read_pack(os.getenv("HOME") .. "/.config/hypr/splashes/mine.txt
 
 ```lua
 local splashes = { "one", "two", "three" }
-hl.config({ plugin = { hypr_custom_splash = { text = splashes[math.random(#splashes)] } } })
+if hl.plugin.hypr_custom_splash then -- skipped if the plugin is not loaded
+  hl.config({ plugin = { hypr_custom_splash = { text = splashes[math.random(#splashes)] } } })
+end
 ```
 
 ## Hyprland's own splash options

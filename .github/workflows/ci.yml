@@ -34,3 +34,6 @@ jobs:
             nm -D --defined-only build/hypr-custom-splash.so | grep -w "$symbol"
           done
           ! readelf -Ws build/hypr-custom-splash.so | grep -q UNIQUE
+
+      - name: Pacman hook rebuilds the plugin
+        run: tests/hook.sh

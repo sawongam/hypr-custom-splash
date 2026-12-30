@@ -52,7 +52,7 @@ Exposed as `hl.plugin.<ns>.<name>`. A namespace can't contain `-`, hence `hypr_c
 
 **Load order:** a plugin named in `hl.plugin.load()` is loaded after the first pass over `hyprland.lua`, and the config is then read again. On the first pass `hl.plugin.hypr_custom_splash` is `nil`. A Lua error anywhere in `hyprland.lua` drops the whole config, including the plugin load. So config code must nil-check the namespace (see `CONFIG.md`). Unknown config keys are only warnings, which is why the `text` value works on both passes.
 
-Hyprland also only (re)loads plugins when the config's plugin list changes. After `hyprctl plugin unload`, `hyprctl reload` with the same config does not load it again.
+Hyprland also only (re)loads plugins when the config's plugin list changes. After `hyprctl plugin unload`, `hyprctl reload` with the same config does not load it again. The same goes for a plugin that failed to load at startup and was then rebuilt: it takes `hyprctl plugin load` or a new session.
 
 ### Events and timers
 

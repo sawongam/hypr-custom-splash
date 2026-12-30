@@ -26,7 +26,9 @@ trap cleanup EXIT
 cp "$so" "$dir/plugin.so" || exit 1 # a copy, so rebuilding while this runs is safe
 
 config() { printf 'hl.plugin.load("%s")\n%s\n' "$dir/plugin.so" "$1" >"$dir/hyprland.lua"; }
-config 'hl.config({ plugin = { hypr_custom_splash = { text = "from config {user}" } } })'
+# The form the README recommends: skipped while the plugin isn't loaded.
+guarded='if hl.plugin.hypr_custom_splash then hl.config({ plugin = { hypr_custom_splash = { text = "from config {user}" } } }) end'
+config "$guarded"
 
 Hyprland --config "$dir/hyprland.lua" >"$dir/log" 2>&1 &
 pid=$!
@@ -86,6 +88,12 @@ expect "kept after monitor hotplug and scale change" "hotplug" "$(h splash)"
 h plugin unload "$dir/plugin.so" >/dev/null
 expect "unload restores Hyprland's splash" "$original" "$(h splash)"
 expect "unload removes the Lua functions" "nil" "$(h repl 'return type(hl.plugin.hypr_custom_splash) == "table" or nil')"
+
+config "$guarded"
+reload
+expect "guarded config: no error without the plugin" "0 " "$(h plugin list | grep -c 'Plugin hypr-custom-splash') $(h configerrors | tr -d '[:space:]')"
+config '-- no text'
+reload
 
 cycles_ok=0
 for i in $(seq 10); do

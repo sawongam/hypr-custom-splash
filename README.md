@@ -21,7 +21,9 @@ Add this to the end of `~/.config/hypr/hyprland.lua`:
 
 ```lua
 hl.plugin.load(os.getenv("HOME") .. "/.local/lib/hyprland-plugins/hypr-custom-splash.so")
-hl.config({ plugin = { hypr_custom_splash = { text = "welcome back, {user}" } } })
+if hl.plugin.hypr_custom_splash then -- skipped if the plugin is not loaded
+  hl.config({ plugin = { hypr_custom_splash = { text = "welcome back, {user}" } } })
+end
 ```
 
 Save it, and `hyprctl splash` should print your text. If you use hyprpaper, restart it to see the text on screen.
@@ -36,19 +38,32 @@ local splashes = {
   "welcome back, {user}",
   "it works on {hostname}",
 }
-hl.config({ plugin = { hypr_custom_splash = { text = splashes[math.random(#splashes)] } } })
+if hl.plugin.hypr_custom_splash then -- skipped if the plugin is not loaded
+  hl.config({ plugin = { hypr_custom_splash = { text = splashes[math.random(#splashes)] } } })
+end
 ```
 
 You can use `{user}`, `{hostname}`, `{kernel}`, `{uptime}`, `{time}` and `{date}` in the text.
 
 ## Updating
 
-The plugin only loads on the Hyprland version it was built for, so rebuild it after every Hyprland update:
+The plugin only loads in the exact Hyprland build it was compiled for, so it has to be rebuilt after every Hyprland update. That includes package updates where the version looks the same (`0.57.2-5` to `0.57.2-6`), because the libraries underneath may have changed.
+
+On Arch, let pacman do it for you. Run this once, as your normal user:
 
 ```bash
-git pull
-make clean install
+make install-hook
 ```
+
+It adds a pacman hook that rebuilds the plugin, as you and not as root, each time Hyprland is updated. Log out and back in after the update, as you would for Hyprland itself. Keep the cloned folder, since the hook builds from it; if you move it, run `make install-hook` again. `make uninstall-hook` removes the hook.
+
+To rebuild by hand instead, then log out and back in:
+
+```bash
+make rebuild
+```
+
+To get a newer version of the plugin, run `git pull` first. You may need that after a big Hyprland release, which can change things the plugin relies on.
 
 There is a `hyprpm.toml` too, but I haven't tested installing with hyprpm yet.
 
@@ -63,6 +78,7 @@ These work from keybinds as well. [docs/CONFIG.md](docs/CONFIG.md) has examples 
 
 ## Not seeing your text?
 
+- **`unknown config key 'plugin.hypr_custom_splash.text'`** means the plugin isn't loaded, usually because Hyprland was updated. Run `make rebuild`, then log out and back in. `hyprctl reload` doesn't retry a plugin that failed to load. To avoid logging out, run `hyprctl plugin load ~/.local/lib/hyprland-plugins/hypr-custom-splash.so`, then `hyprctl reload`.
 - **hyprpaper** only reads the splash when it starts. Restart it after using `set()`.
 - **swww, swaybg** and similar cover the splash completely.
 - `misc:disable_splash_rendering = true` turns the splash off.
